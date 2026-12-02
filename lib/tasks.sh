@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-TASKS=(update flatpak clean-dnf autoremove kernels journal temp clean-flatpak thumbnails coredumps trim boot-report failed hp-printer anaconda)
+TASKS=(update flatpak clean-dnf autoremove kernels journal temp clean-flatpak thumbnails coredumps trim boot-report failed hp-printer conda)
 
 task_label() {
     case "$1" in
@@ -18,7 +18,7 @@ task_label() {
         boot-report) printf 'Show boot time and the critical service chain' ;;
         failed) printf 'Clear failed systemd unit status (does not fix services)' ;;
         hp-printer) printf 'Install HP printer packages' ;;
-        anaconda) printf 'Install Anaconda Distribution for the current user' ;;
+        conda) printf 'Install Anaconda Distribution for the current user' ;;
     esac
 }
 
@@ -59,23 +59,64 @@ task_update() {
 }
 
 task_hp_printer() {
-    run_command dnf install -y hplip hplip-gui hplip-common hplip-libs python3-dbus cups-filters system-config-printer
+    require_command rpm || return 1
+    if rpm -q hplip hplip-gui >/dev/null; then
+        TASK_NOTE='HP printer packages are already installed.'
+        TASK_SKIPPED=1
+        say "${YELLOW}Skipped: $TASK_NOTE${RESET}"
+        return 0
+    fi
+    require_command dnf || return 1
+    run_command dnf install -y hplip hplip-gui
 }
 
-task_anaconda() (
-    local release=Anaconda3-2026.07-1-Linux-x86_64.sh
-    local checksum=9f49042048e9a8220c1cddf9192054290724052d3b2a86f938f9f5edd911db8f
-    local directory='<temporary-directory>' installer
-    [[ $(uname -m) == x86_64 ]] || { fail 'This Anaconda installer requires Linux x86_64.'; return 1; }
-    if (( ! DRY_RUN )); then
-        directory=$(mktemp -d) || return 1
-        trap 'rm -rf -- "$directory"' EXIT
+task_conda() {
+    if command -v conda >/dev/null 2>&1 || [[ -x $HOME/anaconda3/bin/conda ]]; then
+        TASK_NOTE='Conda is already installed.'
+        TASK_SKIPPED=1
+        say "${YELLOW}Skipped: $TASK_NOTE${RESET}"
+        return 0
     fi
+    local arch
+    arch=$(uname -m) || return 1
+    case "$arch" in
+        x86_64|aarch64) ;;
+        *) fail "No Anaconda installer for Linux $arch."; return 1 ;;
+    esac
+    if (( DRY_RUN )); then
+        say "Find the latest Linux $arch installer at https://repo.anaconda.com/archive/, verify its published SHA-256, and run it."
+        return 0
+    fi
+    [[ -t 0 && -t 1 ]] || { fail 'Conda installation needs a terminal for installer prompts.'; return 1; }
+    install_conda "$arch"
+}
+
+install_conda() (
+    local arch=$1 archive=https://repo.anaconda.com/archive
+    local directory release checksum entry installer
+    require_command curl || return 1
+    require_command sha256sum || return 1
+    directory=$(mktemp -d) || return 1
+    trap 'rm -rf -- "$directory"' EXIT
+    run_command curl -fsSL --proto '=https' --output "$directory/archive.html" "$archive/" || return 1
+    entry=$(awk -v arch="$arch" '
+        BEGIN { RS = "</tr>" }
+        match($0, "href=\"Anaconda3-[0-9]+\\.[0-9]+(-[0-9]+)?-Linux-" arch "\\.sh\"") {
+            file = substr($0, RSTART + 6, RLENGTH - 7)
+            hash = ""
+            if (match($0, /<td>[[:xdigit:]]+<\/td>[[:space:]]*$/))
+                hash = substr($0, RSTART + 4, index(substr($0, RSTART), "</td>") - 5)
+            print file, hash
+        }
+    ' "$directory/archive.html" | LC_ALL=C sort -k1,1V | tail -n 1) || return 1
+    read -r release checksum <<< "$entry"
+    [[ -n $release && $checksum =~ ^[[:xdigit:]]{64}$ ]] || {
+        fail 'Could not find the latest installer and its SHA-256 on the Anaconda archive.'
+        return 1
+    }
     installer=$directory/$release
-    run_command curl --fail --show-error --location --proto '=https' \
-        --output "$installer" "https://repo.anaconda.com/archive/$release" || return 1
-    say 'Verify the installer SHA-256 before executing it.'
-    run_command sha256sum --check <<< "$checksum  $installer" || return 1
+    run_command curl -fsSL --proto '=https' --output "$installer" "$archive/$release" || return 1
+    (cd -- "$directory" && run_command sha256sum -c - <<< "$checksum  $release") || return 1
     run_command bash "$installer"
 )
 
@@ -154,7 +195,7 @@ task_failed() { run_command systemctl reset-failed; }
 
 task_dependency() {
     case "$1" in
-        update|autoremove|clean-dnf|kernels|hp-printer) printf dnf ;;
+        update|autoremove|clean-dnf|kernels) printf dnf ;;
         journal) printf journalctl ;;
         temp|coredumps) printf systemd-tmpfiles ;;
         flatpak|clean-flatpak) printf flatpak ;;
@@ -162,7 +203,6 @@ task_dependency() {
         trim) printf fstrim ;;
         boot-report) printf systemd-analyze ;;
         failed) printf systemctl ;;
-        anaconda) printf curl ;;
     esac
 }
 
@@ -182,7 +222,7 @@ task_outcome() {
         boot-report) printf 'Boot timing and critical service chain displayed; no settings changed.' ;;
         failed) printf 'Failed-unit status cleared; services were not repaired.' ;;
         hp-printer) printf 'HP printer packages installed. If your model requires the proprietary plugin, run hp-plugin -i separately.' ;;
-        anaconda) printf 'Anaconda installer finished; run conda --version in a new terminal after shell initialization.' ;;
+        conda) printf 'Anaconda installer finished; run conda --version in a new terminal after shell initialization.' ;;
     esac
 }
 
@@ -195,7 +235,7 @@ available_mib() {
 }
 
 execute_tasks() {
-    local task function_name rc done_count=0 failed_count=0 skipped_count=0 update_failed=0 index=0
+    local task dependency function_name rc done_count=0 failed_count=0 skipped_count=0 update_failed=0 index=0
     local started=$SECONDS elapsed before='' after='' delta TASK_NOTE='' TASK_SKIPPED=0
     local -A result_states=() result_details=()
     (( DRY_RUN )) || before=$(available_mib) || before=''
@@ -209,18 +249,19 @@ execute_tasks() {
             result_details[$task]='Package update failed; installed packages kept.'
             continue
         fi
-        if ! command -v "$(task_dependency "$task")" >/dev/null 2>&1; then
+        dependency=$(task_dependency "$task")
+        if [[ -n $dependency ]] && ! command -v "$dependency" >/dev/null 2>&1; then
             if [[ $task == flatpak || $task == clean-flatpak || $task == trim || $task == boot-report ]]; then
-                say "${YELLOW}Skipped: $(task_dependency "$task") is not installed.${RESET}"
+                say "${YELLOW}Skipped: $dependency is not installed.${RESET}"
                 skipped_count=$((skipped_count + 1))
                 result_states[$task]=SKIPPED
-                result_details[$task]="$(task_dependency "$task") is not installed."
+                result_details[$task]="$dependency is not installed."
                 continue
             fi
-            fail "Missing dependency: $(task_dependency "$task")"
+            fail "Missing dependency: $dependency"
             failed_count=$((failed_count + 1))
             result_states[$task]=FAILED
-            result_details[$task]="Missing command: $(task_dependency "$task")."
+            result_details[$task]="Missing command: $dependency."
             [[ $task == update ]] && update_failed=1
             continue
         fi

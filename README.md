@@ -75,8 +75,8 @@ In the menu's task picker you can type numbers (`3,4,6`), names (`journal,temp`)
 | `trim` | Runs TRIM, unless Fedora's weekly `fstrim.timer` already does it |
 | `boot-report` | Shows boot time and the slowest services |
 | `failed` | Clears systemd's failed-unit status (it doesn't fix the service) |
-| `hp-printer` | Installs HP printer drivers and Fedora printer setup tools |
-| `anaconda` | Downloads, verifies, and launches the Anaconda Distribution installer for your user |
+| `hp-printer` | Installs `hplip` and `hplip-gui` if needed |
+| `conda` | Installs the latest Anaconda Distribution for your user after checking its published SHA-256; skips if Conda is installed |
 
 Turn any task on or off with `--NAME` or `--no-NAME`, e.g. `fedorable --cleanup --no-kernels`.
 
@@ -96,7 +96,8 @@ Turn any task on or off with `--NAME` or `--no-NAME`, e.g. `fedorable --cleanup 
 - You always see the plan before anything runs.
 - The running kernel is never removed, and if the update fails, package and kernel removal are skipped.
 - Flatpak tasks only touch system-wide installs.
-- Only one system maintenance run can run at a time, and system runs are logged to `/var/log/fedorable/`.
+- Only one copy can run at a time, and every run is logged to `/var/log/fedorable/`.
+  Exception: `--conda` runs without sudo, with its own per-user lock and logs in `${XDG_STATE_HOME:-$HOME/.local/state}/fedorable/`.
 - Cleanup deletes files and can't be undone.
 
 ## Configuration

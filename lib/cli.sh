@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION=6.2.0
+VERSION=6.1.0
 DRY_RUN=0 YES=0 QUIET=0 CHECK_ONLY=0 EXPLICIT=0
 NO_ANIMATION=0 ELEVATED=0
 CONFIG_FILE='' LOG_FILE=''
@@ -202,13 +202,19 @@ elevate() {
 }
 
 prepare_run() {
-    (( EUID == 0 )) || elevate || return 1
+    local lock=/run/fedorable.lock log_dir=/var/log/fedorable
+    if [[ ${SELECTED[0]} == conda ]]; then
+        log_dir=${XDG_STATE_HOME:-$HOME/.local/state}/fedorable
+        lock=$log_dir/run.lock
+    else
+        (( EUID == 0 )) || elevate || return 1
+    fi
     require_command flock || return 1
     umask 077
-    exec 9>/run/fedorable.lock || return 1
+    mkdir -p -- "$log_dir" || return 1
+    exec 9>"$lock" || return 1
     flock -n 9 || { fail 'Another Fedorable run is active.'; return 1; }
-    mkdir -p /var/log/fedorable || return 1
-    LOG_FILE=$(mktemp /var/log/fedorable/run-XXXXXXXX.log) || return 1
+    LOG_FILE=$(mktemp "$log_dir/run-XXXXXXXX.log") || return 1
     printf 'Fedorable %s | %s\nTasks: %s\n' "$VERSION" "$(date -Is)" "${SELECTED[*]}" >> "$LOG_FILE"
     trap 'printf "\nInterrupted. Review the log before retrying: %s\n" "$LOG_FILE" >&2; exit 130' INT
     trap 'printf "\nStopped. Log: %s\n" "$LOG_FILE" >&2; exit 143' TERM
@@ -231,11 +237,10 @@ main() {
     check_platform || return 1
     if (( CHECK_ONLY )); then check_updates; return $?; fi
     if (( ${#SELECTED[@]} == 0 )); then say 'No tasks selected. Nothing to do.'; return 0; fi
-    if [[ " ${SELECTED[*]} " == *' anaconda '* ]]; then
-        (( ${#SELECTED[@]} == 1 )) || { fail 'Run Anaconda separately from system tasks: --anaconda.'; return 1; }
+    if [[ " ${SELECTED[*]} " == *' conda '* ]]; then
+        (( ${#SELECTED[@]} == 1 )) || { fail 'Run Conda separately from system tasks: --conda.'; return 1; }
         if (( ! DRY_RUN )); then
-            (( EUID != 0 )) || { fail 'Run --anaconda as your regular user, without sudo.'; return 1; }
-            [[ -t 0 && -t 1 ]] || { fail 'Anaconda needs a terminal for its license and install location prompts.'; return 1; }
+            (( EUID != 0 )) || { fail 'Run --conda as your regular user, without sudo.'; return 1; }
         fi
     fi
     (( ELEVATED )) || show_plan
@@ -245,7 +250,7 @@ main() {
             read -r -p "  ${CYAN}Run this plan? [y/N]:${RESET} " answer || return 1
             case "$answer" in y|Y|yes|YES) ;; *) say 'All right, nothing changed.'; return 0 ;; esac
         fi
-        if [[ ${SELECTED[0]} != anaconda ]]; then prepare_run || return 1; fi
+        prepare_run || return 1
     fi
     execute_tasks
 }

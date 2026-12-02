@@ -140,7 +140,7 @@ show_plan() {
         case "$task" in
             kernels) say "Kernels: keep newest $KERNELS_TO_KEEP plus the running kernel." ;;
             journal) say "Journal: retain $JOURNAL_VACUUM_TIME, up to $JOURNAL_VACUUM_SIZE of archived logs." ;;
-            anaconda) say 'Anaconda: at the install location prompt, press Enter for the default or enter an absolute path.' ;;
+            conda) say 'Conda: at the install location prompt, press Enter for the default or enter an absolute path.' ;;
             flatpak|clean-flatpak)
                 if (( ! flatpak_note )); then say 'Flatpak: system installation only.'; flatpak_note=1; fi ;;
         esac
