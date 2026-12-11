@@ -202,13 +202,19 @@ elevate() {
 }
 
 prepare_run() {
-    (( EUID == 0 )) || elevate || return 1
+    local lock=/run/fedorable.lock log_dir=/var/log/fedorable
+    if [[ ${SELECTED[0]} == conda ]]; then
+        log_dir=${XDG_STATE_HOME:-$HOME/.local/state}/fedorable
+        lock=$log_dir/run.lock
+    else
+        (( EUID == 0 )) || elevate || return 1
+    fi
     require_command flock || return 1
     umask 077
-    exec 9>/run/fedorable.lock || return 1
+    mkdir -p -- "$log_dir" || return 1
+    exec 9>"$lock" || return 1
     flock -n 9 || { fail 'Another Fedorable run is active.'; return 1; }
-    mkdir -p /var/log/fedorable || return 1
-    LOG_FILE=$(mktemp /var/log/fedorable/run-XXXXXXXX.log) || return 1
+    LOG_FILE=$(mktemp "$log_dir/run-XXXXXXXX.log") || return 1
     printf 'Fedorable %s | %s\nTasks: %s\n' "$VERSION" "$(date -Is)" "${SELECTED[*]}" >> "$LOG_FILE"
     trap 'printf "\nInterrupted. Review the log before retrying: %s\n" "$LOG_FILE" >&2; exit 130' INT
     trap 'printf "\nStopped. Log: %s\n" "$LOG_FILE" >&2; exit 143' TERM
@@ -231,6 +237,12 @@ main() {
     check_platform || return 1
     if (( CHECK_ONLY )); then check_updates; return $?; fi
     if (( ${#SELECTED[@]} == 0 )); then say 'No tasks selected. Nothing to do.'; return 0; fi
+    if [[ " ${SELECTED[*]} " == *' conda '* ]]; then
+        (( ${#SELECTED[@]} == 1 )) || { fail 'Run Conda separately from system tasks: --conda.'; return 1; }
+        if (( ! DRY_RUN )); then
+            (( EUID != 0 )) || { fail 'Run --conda as your regular user, without sudo.'; return 1; }
+        fi
+    fi
     (( ELEVATED )) || show_plan
     if (( ! DRY_RUN )); then
         if (( ! YES )); then

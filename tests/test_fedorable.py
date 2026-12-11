@@ -1,3 +1,4 @@
+import hashlib
 import os
 import fcntl
 import pty
@@ -31,6 +32,63 @@ def shell(code, *args):
 
 
 class FedorableTests(unittest.TestCase):
+    def test_hp_printer_installs_only_missing_package_set(self):
+        for installed in (True, False):
+            with self.subTest(installed=installed):
+                result = shell('''
+installed=$1
+rpm() { [[ $* == '-q hplip hplip-gui' && $installed == yes ]]; }
+dnf() { printf 'DNF: %s\\n' "$*"; }
+SELECTED=(hp-printer)
+execute_tasks
+''', 'yes' if installed else 'no')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if installed:
+                    self.assertIn('HP printer packages are already installed.', result.stdout)
+                    self.assertNotIn('DNF:', result.stdout)
+                else:
+                    self.assertIn('DNF: install -y hplip hplip-gui\n', result.stdout)
+
+    def test_conda_skips_existing_install_without_downloading(self):
+        result = shell('''
+conda() { return 0; }
+curl() { echo BAD_DOWNLOAD; return 1; }
+parse_args --conda
+execute_tasks
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Conda is already installed.', result.stdout)
+        self.assertNotIn('BAD_DOWNLOAD', result.stdout)
+
+    def test_conda_selects_latest_and_rejects_unverified_installer(self):
+        installer = 'printf "INSTALLER RAN\\n"\n'
+        checksum = hashlib.sha256(installer.encode()).hexdigest()
+        for published in (checksum, '0' * 64, ''):
+            with self.subTest(published=published):
+                result = shell('''
+published=$1
+payload=$2
+curl() {
+    case "${@: -1}" in
+        */archive/)
+            printf '<tr><td><a href="%s">installer</a></td>\\n<td>%s</td>\\n</tr>\\n' \\
+                Anaconda3-2026.07-10-Linux-x86_64.sh "$published" \\
+                Anaconda3-2026.07-11-Linux-aarch64.sh "$published" \\
+                Anaconda3-2026.07-2-Linux-x86_64.sh "$published" > "$5"
+            ;;
+        */Anaconda3-2026.07-10-Linux-x86_64.sh) printf '%s' "$payload" > "$5" ;;
+        *) return 1 ;;
+    esac
+}
+install_conda x86_64
+''', published, installer)
+                if published == checksum:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('INSTALLER RAN', result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn('INSTALLER RAN', result.stdout)
+
     def test_logo_keeps_animating_until_menu_submission(self):
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 100, 0, 0))
