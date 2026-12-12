@@ -10,7 +10,7 @@
 [![Flatpak](https://img.shields.io/badge/Flatpak-4A90D9?style=plastic&logo=flatpak&logoColor=white)](https://flatpak.org)
 [![systemd](https://img.shields.io/badge/systemd-30D475?style=plastic&logo=linux&logoColor=black)](https://systemd.io)
 
-[![Version](https://img.shields.io/badge/version-6.1.0-blue?style=plastic)](https://github.com/V8V88V8V88/Fedorable/releases)
+[![Version](https://img.shields.io/badge/version-6.2.0-blue?style=plastic)](https://github.com/V8V88V8V88/Fedorable/releases)
 [![Checks](https://img.shields.io/github/actions/workflow/status/V8V88V8V88/Fedorable/check.yml?branch=main&style=plastic&label=checks)](https://github.com/V8V88V8V88/Fedorable/actions/workflows/check.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=plastic)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/V8V88V8V88/Fedorable?style=plastic)](https://github.com/V8V88V8V88/Fedorable/stargazers)
@@ -33,7 +33,7 @@ Fedorable gathers the usual Fedora upkeep into one small terminal menu: package 
 curl -fsSL https://raw.githubusercontent.com/V8V88V8V88/Fedorable/main/install.sh | sudo bash
 ```
 
-Then run `fedorable` from anywhere. No need for `sudo`; it asks for your password once you confirm a plan. Run the install command again to update, or add `-s -- --uninstall` after `bash` to remove it.
+Then run `fedorable` from anywhere. No need for `sudo`; it asks for your password once you confirm a plan. Update it with `fedorable self-update`, or remove it by adding `-s -- --uninstall` after `bash` in the install command.
 
 To try it first without installing anything:
 

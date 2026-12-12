@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO=V8V88V8V88/Fedorable
-BRANCH=${FEDORABLE_BRANCH:-main}
+REF=${FEDORABLE_REF:-${FEDORABLE_BRANCH:-}}
 PREFIX=/opt/fedorable
 BIN=/usr/local/bin/fedorable
 
@@ -23,8 +23,14 @@ command -v tar >/dev/null 2>&1 || fail 'tar is required.'
 workdir=$(mktemp -d)
 trap 'rm -rf -- "$workdir"' EXIT
 
-printf 'Downloading Fedorable (%s)...\n' "$BRANCH"
-curl -fsSL "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
+if [[ -z $REF ]]; then
+    REF=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || REF=''
+    REF=${REF##*/}
+    [[ $REF =~ ^v[0-9] ]] || REF=main
+fi
+
+printf 'Downloading Fedorable (%s)...\n' "$REF"
+curl -fsSL "https://github.com/$REPO/archive/$REF.tar.gz" \
     | tar -xz -C "$workdir" --strip-components=1
 
 [[ -f $workdir/fedorable.sh && -d $workdir/lib ]] || fail 'Downloaded archive looks incomplete.'

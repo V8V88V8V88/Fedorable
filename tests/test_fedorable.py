@@ -495,6 +495,32 @@ task_update
         self.assertIn('Pick one [1]', result.stdout)
         self.assertNotIn('Your maintenance plan', result.stdout)
 
+    def test_self_update_installs_newer_release(self):
+        for latest, expect_install in (('v9.0.0', True), ('v6.2.0', False), ('v6.1.0', False)):
+            with self.subTest(latest=latest):
+                result = shell('''
+release=$1
+FEDORABLE_ROOT=/opt/fedorable
+curl() {
+    if [[ $* == *url_effective* ]]; then printf 'https://github.com/x/releases/tag/%s' "$release"; return 0; fi
+    printf 'echo "INSTALL $FEDORABLE_REF"\\n' > "${@: -2:1}"
+}
+sudo() { env "$@"; }
+main self-update
+''', latest)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if expect_install:
+                    self.assertIn('Updating Fedorable 6.2.0 to 9.0.0.', result.stdout)
+                    self.assertIn('INSTALL v9.0.0', result.stdout)
+                else:
+                    self.assertIn('Fedorable 6.2.0 is up to date.', result.stdout)
+                    self.assertNotIn('INSTALL', result.stdout)
+
+    def test_self_update_refuses_git_checkout(self):
+        result = shell('FEDORABLE_ROOT=$PWD; main self-update')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('git pull', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

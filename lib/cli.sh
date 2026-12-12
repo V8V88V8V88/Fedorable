@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-VERSION=6.1.0
+VERSION=6.2.0
+REPO=V8V88V8V88/Fedorable
 DRY_RUN=0 YES=0 QUIET=0 CHECK_ONLY=0 EXPLICIT=0
 NO_ANIMATION=0 ELEVATED=0
 CONFIG_FILE='' LOG_FILE=''
@@ -26,6 +27,7 @@ Modes:
   --tasks NAME,NAME     Run exactly these tasks (see --list-tasks)
   --none                Start with no tasks; add individual --task flags
   --check-only          Only check package updates; no maintenance tasks
+  self-update           Update Fedorable itself to the latest release
 
 Compatibility: --minimal updates Fedora packages only.
 
@@ -220,8 +222,45 @@ prepare_run() {
     trap 'printf "\nStopped. Log: %s\n" "$LOG_FILE" >&2; exit 143' TERM
 }
 
+latest_release() {
+    local url
+    url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || return 1
+    url=${url##*/}
+    [[ $url =~ ^v[0-9]+(\.[0-9]+)*$ ]] || return 1
+    printf '%s' "$url"
+}
+
+self_update() {
+    local latest installer rc=0
+    [[ $FEDORABLE_ROOT == /opt/fedorable ]] || {
+        fail 'This copy was not installed with install.sh. Update it with git pull.'; return 1;
+    }
+    require_command curl || return 1
+    latest=$(latest_release) || { fail 'Could not check the latest release.'; return 1; }
+    if [[ $(printf '%s\n' "${latest#v}" "$VERSION" | sort -V | tail -n 1) == "$VERSION" ]]; then
+        say "Fedorable $VERSION is up to date."; return 0
+    fi
+    say "Updating Fedorable $VERSION to ${latest#v}."
+    installer=$(mktemp) || return 1
+    curl -fsSL -o "$installer" "https://raw.githubusercontent.com/$REPO/$latest/install.sh" || {
+        rm -f -- "$installer"; fail 'Could not download the installer.'; return 1;
+    }
+    if (( EUID == 0 )); then
+        FEDORABLE_REF=$latest bash "$installer" || rc=$?
+    else
+        sudo FEDORABLE_REF="$latest" bash "$installer" || rc=$?
+    fi
+    rm -f -- "$installer"
+    return "$rc"
+}
+
 main() {
     local rc=0 answer
+    if [[ ${1:-} == self-update ]]; then
+        setup_ui
+        (( $# == 1 )) || { fail 'self-update takes no other options.'; return 1; }
+        self_update; return $?
+    fi
     parse_args "$@" || rc=$?
     (( rc == 10 )) && return 0
     (( rc == 0 )) || return "$rc"
